@@ -18,6 +18,7 @@ export async function GET(request: Request) {
       email: user.email ?? null,
       role,
       name: profile.name ?? null,
+      profilePhoto: profile.profilePhoto ?? null,
       phone: profile.phone ?? null,
       document: profile.document ?? null,
       address: profile.address ?? null,

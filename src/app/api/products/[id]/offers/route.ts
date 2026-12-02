@@ -143,3 +143,41 @@ export async function POST(request: Request, context: Context) {
   }
 }
 
+export async function PATCH(request: Request, context: Context) {
+  try {
+    const user = await requireUser(request);
+    const productId = await resolveProductId(request, context);
+    const body = asRecord(await request.json());
+    const offerId = String(body?.offerId ?? "");
+    if (!productId || !offerId) return Response.json({ error: "Produto e oferta são obrigatórios." }, { status: 400 });
+
+    const ref = realtimeDatabase.ref(`productOffers/${productId}/${offerId}`);
+    const snapshot = await ref.get();
+    const existing = snapshot.val() as Record<string, unknown> | null;
+    if (!existing) return Response.json({ error: "Oferta não encontrada." }, { status: 404 });
+    if (existing.userId !== user.uid) return Response.json({ error: "Você só pode editar suas próprias ofertas." }, { status: 403 });
+
+    const price = Number(body?.price);
+    if (!Number.isFinite(price) || price <= 0) return Response.json({ error: "Informe um preço válido." }, { status: 400 });
+    const freeShipping = Boolean(body?.freeShipping);
+    const shippingPrice = Number(body?.shippingPrice ?? existing.shippingPrice ?? 0);
+    const updated = {
+      ...existing,
+      price,
+      freeShipping,
+      shippingPrice: freeShipping ? 0 : Number.isFinite(shippingPrice) ? Math.max(0, shippingPrice) : Number(existing.shippingPrice ?? 0),
+      condition: String(body?.condition ?? existing.condition ?? "Novo").trim(),
+      notes: String(body?.notes ?? existing.notes ?? "").trim(),
+      paymentMethods: Array.isArray(body?.paymentMethods) ? body.paymentMethods.map(String) : existing.paymentMethods ?? [],
+      updatedAt: Date.now(),
+    };
+    await Promise.all([
+      ref.set(updated),
+      realtimeDatabase.ref(`userOffers/${user.uid}/${offerId}`).set({ ...updated, id: offerId }),
+    ]);
+    return Response.json({ item: { id: offerId, ...updated } });
+  } catch (error) {
+    return apiError(error);
+  }
+}
+

@@ -24,6 +24,7 @@ export async function GET(request: Request) {
         email: token.email ?? profile.email ?? null,
         role: profile.role ?? "buyer",
         name: profile.name ?? "",
+        profilePhoto: profile.profilePhoto ?? null,
         phone: profile.phone ?? "",
         document: profile.document ?? "",
         address: profile.address ?? {
@@ -55,6 +56,10 @@ export async function PUT(request: Request) {
     const name = String(body.name ?? existing.name ?? "").trim();
     const phone = String(body.phone ?? existing.phone ?? "").trim();
     const document = String(body.document ?? existing.document ?? "").trim();
+    const profilePhoto = body.profilePhoto === null ? null : String(body.profilePhoto ?? existing.profilePhoto ?? "");
+    if (profilePhoto && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(profilePhoto) || profilePhoto.length > 2_800_000)) {
+      return Response.json({ error: "A foto deve ser JPEG, PNG ou WebP e ter até 2 MB." }, { status: 400 });
+    }
 
     const rawAddress = asRecord(body.address) ?? asRecord(existing.address) ?? {};
     const address = {
@@ -73,6 +78,7 @@ export async function PUT(request: Request) {
       name,
       phone,
       document,
+      profilePhoto: profilePhoto || null,
       address,
       updatedAt: Date.now(),
     };

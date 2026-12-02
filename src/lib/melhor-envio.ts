@@ -116,6 +116,12 @@ export async function quoteOfferFreight(args: {
 
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      throw new FreightError(
+        "O Melhor Envio recusou o token de acesso. Confira se MELHORENVIO_API_TOKEN contém um access token OAuth válido e se ele pertence ao mesmo ambiente configurado em MELHORENVIO_BASE_URL (Sandbox ou Produção). Tokens OAuth expiram após 30 dias.",
+        502,
+      );
+    }
     const body = asRecord(payload);
     const providerMessage = body?.message ?? body?.error;
     throw new FreightError(
