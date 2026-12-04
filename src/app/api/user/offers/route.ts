@@ -16,10 +16,31 @@ export async function GET(request: Request) {
     // Ordena do mais recente para o mais antigo
     items.sort((a: any, b: any) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
 
-    const sellOffers = items.filter((o: any) => o.type === "sell");
-    const buyOffers = items.filter((o: any) => o.type === "buy");
+    const productIds = [...new Set(items.map((offer: any) => String(offer.productId ?? "")).filter(Boolean))];
+    const productImages = new Map<string, string>();
+    await Promise.all(productIds.map(async (productId) => {
+      const productSnap = await realtimeDatabase.ref(`products/${productId}`).get();
+      const product = productSnap.val() as Record<string, unknown> | null;
+      if (!product) return;
 
-    return Response.json({ items, sellOffers, buyOffers });
+      const imageIds = Array.isArray(product.imageIds) ? product.imageIds.map(String) : [];
+      const imageId = imageIds[0] ?? (typeof product.imageId === "string" ? product.imageId : "");
+      if (!imageId) return;
+
+      const imageSnap = await realtimeDatabase.ref(`media/products/${imageId}/dataUrl`).get();
+      const image = imageSnap.val();
+      if (typeof image === "string") productImages.set(productId, image);
+    }));
+
+    const offersWithImages = items.map((offer: any) => ({
+      ...offer,
+      productImage: productImages.get(String(offer.productId ?? "")) ?? null,
+    }));
+
+    const sellOffers = offersWithImages.filter((o: any) => o.type === "sell");
+    const buyOffers = offersWithImages.filter((o: any) => o.type === "buy");
+
+    return Response.json({ items: offersWithImages, sellOffers, buyOffers });
   } catch (error) {
     return apiError(error);
   }
