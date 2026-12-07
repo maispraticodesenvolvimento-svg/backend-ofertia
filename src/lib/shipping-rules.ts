@@ -93,3 +93,11 @@ export function shippingPriceConflict(
       }
     : null;
 }
+
+export function shippingServiceConflict(options: ShippingOption[]) {
+  return {
+    code: "SHIPPING_SERVICE_UNAVAILABLE",
+    error: "O serviço de entrega selecionado não está mais disponível. Escolha outra opção.",
+    options,
+  };
+}

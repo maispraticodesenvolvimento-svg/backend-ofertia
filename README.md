@@ -12,6 +12,14 @@ Backend independente em Next.js com Firebase Authentication (validação de ID t
 
 O `.env` é local e ignorado pelo Git. Use `.env.example` como referência; não compartilhe a chave privada.
 
+## Consulta de frete
+
+`POST /api/shipping/product` consulta frete por produto e CEP para visitantes. A resposta é paginada por ofertas de venda ativas; o frontend percorre as páginas. A API usa uma conta do Melhor Envio, com token somente no backend. O CEP de origem é o do vendedor de cada oferta. `POST /api/shipping/quote` continua autenticado para o checkout, e `POST /api/orders` refaz a cotação antes de criar o pedido. Se valor ou serviço mudarem, retorna `409` com as opções atuais para nova confirmação.
+
+Configure `MELHORENVIO_BASE_URL`, `MELHORENVIO_API_TOKEN` e `MELHORENVIO_USER_AGENT` em `.env` ou nas variáveis do ambiente de hospedagem. Sandbox e produção precisam de tokens próprios. `MELHORENVIO_QUOTE_CACHE_TTL_SECONDS` controla o cache compartilhado no Realtime Database; `SHIPPING_PUBLIC_RATE_LIMIT_PER_MINUTE` e `MELHORENVIO_PROVIDER_BUDGET_PER_MINUTE` limitam o uso. Execute `npm test` para os testes unitários da API.
+
+**Operação do token:** esta integração usa um token configurado manualmente e não faz renovação automática. A documentação do Melhor Envio informa que access tokens OAuth duram 30 dias e refresh tokens, 45 dias. Antes do vencimento, renove o token no Melhor Envio e atualize `MELHORENVIO_API_TOKEN` no servidor; se usar OAuth de aplicativo em produção, implemente a troca segura do refresh token por novos tokens antes de depender de renovação sem intervenção. Sem token válido, a cotação retorna erro de configuração/autenticação. Não registre tokens no Git nem no frontend.
+
 ## Rotas iniciais
 
 - `GET /api/health` — verifica o servidor e a conexão com o Realtime Database.

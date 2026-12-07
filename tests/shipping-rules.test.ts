@@ -6,6 +6,7 @@ import {
   shippingCacheKey,
   shippingChanged,
   shippingPriceConflict,
+  shippingServiceConflict,
   validPostalCode,
 } from "../src/lib/shipping-rules";
 
@@ -63,4 +64,11 @@ test("order conflict contains fresh options and honors free shipping", () => {
   assert.equal(conflict?.shippingPrice, 21);
   assert.deepEqual(conflict?.options, options);
   assert.equal(shippingPriceConflict(0, options[0], true, options), null);
+});
+
+test("missing service returns fresh choices for checkout", () => {
+  const options = [{ id: "2", name: "SEDEX", company: "Correios", price: 31, deliveryTime: 2 }];
+  const conflict = shippingServiceConflict(options);
+  assert.equal(conflict.code, "SHIPPING_SERVICE_UNAVAILABLE");
+  assert.deepEqual(conflict.options, options);
 });

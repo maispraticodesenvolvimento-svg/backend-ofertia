@@ -14,6 +14,7 @@ test("public route rejects Firebase path injection before reading offers", async
   let reads = 0;
   const handler = createPublicShippingHandler({
     allowRequest: async () => true,
+    productIsActive: async () => true,
     readOffers: async () => { reads++; return {}; },
     quoteOffer: async () => ({ options: [] }),
   });
@@ -27,6 +28,7 @@ test("public route rejects Firebase path injection before reading offers", async
 test("public route returns only active sell offers and isolates failures", async () => {
   const handler = createPublicShippingHandler({
     allowRequest: async () => true,
+    productIsActive: async () => true,
     readOffers: async () => ({
       one: { type: "sell", status: "active" },
       two: { type: "sell", status: "active" },
@@ -50,6 +52,7 @@ test("public route paginates every active offer", async () => {
   const offers = Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`offer${String(i).padStart(2, "0")}`, { type: "sell" }]));
   const handler = createPublicShippingHandler({
     allowRequest: async () => true,
+    productIsActive: async () => true,
     readOffers: async () => offers,
     quoteOffer: async () => ({ options: [] }),
   });
@@ -63,8 +66,23 @@ test("public route paginates every active offer", async () => {
 test("public route applies request limit", async () => {
   const handler = createPublicShippingHandler({
     allowRequest: async () => false,
+    productIsActive: async () => true,
     readOffers: async () => { throw new Error("must not read"); },
     quoteOffer: async () => ({ options: [] }),
   });
   assert.equal((await handler(request({ productId: "product", destinationPostalCode: "01310100" }))).status, 429);
+});
+
+test("inactive product does not expose its offer IDs", async () => {
+  let reads = 0;
+  const handler = createPublicShippingHandler({
+    allowRequest: async () => true,
+    productIsActive: async () => false,
+    readOffers: async () => { reads++; return { secret: { type: "sell" } }; },
+    quoteOffer: async () => ({ options: [] }),
+  });
+  const response = await handler(request({ productId: "inactive", destinationPostalCode: "01310100" }));
+  assert.equal(response.status, 404);
+  assert.equal(reads, 0);
+  assert.doesNotMatch(await response.text(), /secret/);
 });

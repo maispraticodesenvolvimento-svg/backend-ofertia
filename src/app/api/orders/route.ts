@@ -2,7 +2,7 @@ import { requireAdmin, requireUser } from "@/lib/require-user";
 import { apiError, asRecord } from "@/lib/api-response";
 import { realtimeDatabase } from "@/lib/firebase-admin";
 import { FreightError, quoteOfferFreight } from "@/lib/melhor-envio";
-import { shippingPriceConflict } from "@/lib/shipping-rules";
+import { shippingPriceConflict, shippingServiceConflict } from "@/lib/shipping-rules";
 
 export async function GET(request: Request) {
   try {
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
       });
       const selectedShipping = quote.options.find((option) => option.id === shippingServiceId);
       if (!selectedShipping) {
-        return Response.json({ error: "A opção de frete mudou. Recalcule e selecione novamente." }, { status: 409 });
+        return Response.json(shippingServiceConflict(quote.options), { status: 409 });
       }
       const freeShipping = selectedOffer.freeShipping === true;
       const conflict = shippingPriceConflict(body?.acceptedShippingPrice, selectedShipping, freeShipping, quote.options);

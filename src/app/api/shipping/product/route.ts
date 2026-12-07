@@ -6,6 +6,10 @@ import { createPublicShippingHandler } from "@/lib/public-shipping";
 
 export const POST = createPublicShippingHandler({
   allowRequest: allowPublicShipping,
+  async productIsActive(productId) {
+    const snapshot = await realtimeDatabase.ref(`products/${productId}/status`).get();
+    return snapshot.val() === "active";
+  },
   async readOffers(productId) {
     const snapshot = await realtimeDatabase.ref(`productOffers/${productId}`).get();
     return asRecord(snapshot.val()) ?? {};

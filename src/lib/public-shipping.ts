@@ -4,6 +4,7 @@ import type { ShippingOption } from "./shipping-rules";
 type Quote = { options: ShippingOption[] };
 type Dependencies = {
   allowRequest: (request: Request) => Promise<boolean>;
+  productIsActive: (productId: string) => Promise<boolean>;
   readOffers: (productId: string) => Promise<Record<string, unknown>>;
   quoteOffer: (productId: string, offerId: string, postalCode: string) => Promise<Quote>;
 };
@@ -27,6 +28,9 @@ export function createPublicShippingHandler(deps: Dependencies) {
       if (!validFirebaseKey(productId) || !validPostalCode(postalCode) ||
           !Number.isInteger(offset) || offset < 0 || offset > 500) {
         return Response.json({ error: "Informe produto e CEP válidos." }, { status: 400 });
+      }
+      if (!await deps.productIsActive(productId)) {
+        return Response.json({ error: "Produto indisponível para cotação." }, { status: 404 });
       }
       const allOfferIds = activeSellOfferIds(await deps.readOffers(productId));
       if (allOfferIds.length > 500) {
