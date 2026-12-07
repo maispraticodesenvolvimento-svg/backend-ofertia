@@ -1,5 +1,8 @@
 import { realtimeDatabase } from "@/lib/firebase-admin";
 import { asRecord } from "@/lib/api-response";
+import { cachedShippingOptions } from "@/lib/shipping-cache";
+import { cleanPostalCode, normalizeShippingOptions, shippingCacheKey } from "@/lib/shipping-rules";
+import type { ShippingOption } from "@/lib/shipping-rules";
 
 export class FreightError extends Error {
   constructor(message: string, readonly status: number) {
@@ -8,16 +11,10 @@ export class FreightError extends Error {
   }
 }
 
-export type FreightOption = {
-  id: string;
-  name: string;
-  company: string;
-  price: number;
-  deliveryTime: number | null;
-};
+export type FreightOption = ShippingOption;
 
 function postalCode(value: unknown): string {
-  return String(value ?? "").replace(/\D/g, "");
+  return cleanPostalCode(value);
 }
 
 function numeric(value: unknown): number {
@@ -25,11 +22,12 @@ function numeric(value: unknown): number {
 }
 
 export async function quoteOfferFreight(args: {
-  buyerUid: string;
+  buyerUid?: string;
   productId: string;
   offerId: string;
   destinationPostalCode?: string;
   quantity?: number;
+  fresh?: boolean;
 }): Promise<{
   fromPostalCode: string;
   toPostalCode: string;
@@ -38,19 +36,19 @@ export async function quoteOfferFreight(args: {
   const [productSnap, offerSnap, buyerSnap] = await Promise.all([
     realtimeDatabase.ref(`products/${args.productId}`).get(),
     realtimeDatabase.ref(`productOffers/${args.productId}/${args.offerId}`).get(),
-    realtimeDatabase.ref(`users/${args.buyerUid}`).get(),
+    args.buyerUid ? realtimeDatabase.ref(`users/${args.buyerUid}`).get() : Promise.resolve(null),
   ]);
 
   const product = asRecord(productSnap.val());
   const offer = asRecord(offerSnap.val());
-  const buyer = asRecord(buyerSnap.val());
+  const buyer = asRecord(buyerSnap?.val());
   if (!product || product.status !== "active") {
     throw new FreightError("Produto indisponível para cotação.", 404);
   }
   if (!offer || offer.type !== "sell" || (offer.status != null && offer.status !== "active")) {
     throw new FreightError("Oferta de venda não encontrada ou indisponível.", 404);
   }
-  if (typeof offer.userId === "string" && offer.userId === args.buyerUid) {
+  if (args.buyerUid && typeof offer.userId === "string" && offer.userId === args.buyerUid) {
     throw new FreightError("Você não pode comprar a própria oferta. Entre com outra conta para continuar.", 422);
   }
   if (typeof offer.userId !== "string" || offer.userId.length === 0) {
@@ -89,6 +87,20 @@ export async function quoteOfferFreight(args: {
   const baseUrl = (process.env.MELHORENVIO_BASE_URL || "https://sandbox.melhorenvio.com.br").replace(/\/$/, "");
   const userAgent = process.env.MELHORENVIO_USER_AGENT || "Ofertia (maispraticodesenvolvimento@gmail.com)";
   const quantity = args.quantity ?? 1;
+  const key = shippingCacheKey({
+    baseUrl,
+    account: process.env.MELHORENVIO_CACHE_ACCOUNT ?? "platform",
+    from: fromPostalCode,
+    to: toPostalCode,
+    productId: args.productId,
+    width,
+    height,
+    length,
+    weight,
+    insuranceValue: Number(offer.price),
+    quantity,
+  });
+  const options = await cachedShippingOptions(key, async () => {
   const response = await fetch(`${baseUrl}/api/v2/me/shipment/calculate`, {
     method: "POST",
     headers: {
@@ -132,31 +144,13 @@ export async function quoteOfferFreight(args: {
     );
   }
 
-  const records = Array.isArray(payload)
-    ? payload
-    : Array.isArray(asRecord(payload)?.items)
-      ? asRecord(payload)?.items as unknown[]
-      : [];
-  const options = records.flatMap((entry): FreightOption[] => {
-    const record = asRecord(entry);
-    if (!record) return [];
-    const companyData = asRecord(record.company);
-    const id = String(record.id ?? "");
-    const price = numeric(record.custom_price ?? record.price);
-    if (!id || !Number.isFinite(price) || price < 0 || record.error) return [];
-    const delivery = numeric(record.custom_delivery_time ?? record.delivery_time);
-    return [{
-      id,
-      name: String(record.name ?? record.service ?? "Serviço de entrega"),
-      company: String(companyData?.name ?? record.company_name ?? "Transportadora"),
-      price,
-      deliveryTime: Number.isFinite(delivery) ? delivery : null,
-    }];
-  }).sort((a, b) => a.price - b.price);
+  const options = normalizeShippingOptions(payload);
 
   if (options.length === 0) {
     throw new FreightError("O Melhor Envio não retornou opções de frete para este endereço.", 422);
   }
 
+  return options;
+  }, args.fresh);
   return { fromPostalCode, toPostalCode, options };
 }
