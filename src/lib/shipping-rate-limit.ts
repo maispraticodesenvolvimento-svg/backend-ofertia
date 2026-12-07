@@ -21,3 +21,21 @@ export async function allowPublicShipping(request: Request): Promise<boolean> {
   }
   return result.committed;
 }
+
+export async function allowProviderShipping(): Promise<boolean> {
+  const bucket = Math.floor(Date.now() / 60000);
+  const configured = Number(process.env.MELHORENVIO_PROVIDER_BUDGET_PER_MINUTE ?? 180);
+  const limit = Number.isFinite(configured) ? Math.min(Math.max(configured, 1), 200) : 180;
+  const result = await realtimeDatabase.ref(`shippingProviderBudget/${bucket}`).transaction(
+    (value: number | null) => {
+      const count = Number(value ?? 0);
+      return count >= limit ? undefined : count + 1;
+    },
+    undefined,
+    false,
+  );
+  if (Math.random() < 0.02) {
+    void realtimeDatabase.ref(`shippingProviderBudget/${bucket - 2}`).remove().catch(() => undefined);
+  }
+  return result.committed;
+}

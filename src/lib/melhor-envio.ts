@@ -1,5 +1,7 @@
 import { realtimeDatabase } from "@/lib/firebase-admin";
 import { asRecord } from "@/lib/api-response";
+import { createHash } from "node:crypto";
+import { allowProviderShipping } from "@/lib/shipping-rate-limit";
 import { cachedShippingOptions } from "@/lib/shipping-cache";
 import { cleanPostalCode, normalizeShippingOptions, shippingCacheKey } from "@/lib/shipping-rules";
 import type { ShippingOption } from "@/lib/shipping-rules";
@@ -89,7 +91,7 @@ export async function quoteOfferFreight(args: {
   const quantity = args.quantity ?? 1;
   const key = shippingCacheKey({
     baseUrl,
-    account: process.env.MELHORENVIO_CACHE_ACCOUNT ?? "platform",
+    account: createHash("sha256").update(token).digest("hex"),
     from: fromPostalCode,
     to: toPostalCode,
     productId: args.productId,
@@ -101,6 +103,9 @@ export async function quoteOfferFreight(args: {
     quantity,
   });
   const options = await cachedShippingOptions(key, async () => {
+  if (!await allowProviderShipping()) {
+    throw new FreightError("Muitas cotações em andamento. Tente novamente em instantes.", 429);
+  }
   const response = await fetch(`${baseUrl}/api/v2/me/shipment/calculate`, {
     method: "POST",
     headers: {

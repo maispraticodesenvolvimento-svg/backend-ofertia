@@ -5,6 +5,7 @@ import {
   normalizeShippingOptions,
   shippingCacheKey,
   shippingChanged,
+  shippingPriceConflict,
   validPostalCode,
 } from "../src/lib/shipping-rules";
 
@@ -53,4 +54,13 @@ test("order requires explicit acceptance of current shipping price", () => {
   assert.equal(shippingChanged(0, 0), false);
   assert.equal(shippingChanged(19.9, 19.9), false);
   assert.equal(shippingChanged(19.9, 20), true);
+});
+
+test("order conflict contains fresh options and honors free shipping", () => {
+  const options = [{ id: "1", name: "PAC", company: "Correios", price: 21, deliveryTime: 5 }];
+  const conflict = shippingPriceConflict(19, options[0], false, options);
+  assert.equal(conflict?.code, "SHIPPING_PRICE_CHANGED");
+  assert.equal(conflict?.shippingPrice, 21);
+  assert.deepEqual(conflict?.options, options);
+  assert.equal(shippingPriceConflict(0, options[0], true, options), null);
 });

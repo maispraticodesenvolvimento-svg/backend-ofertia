@@ -16,6 +16,21 @@ export function validPostalCode(value: unknown): boolean {
   return cleanPostalCode(value).length === 8;
 }
 
+export function validFirebaseKey(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 128 && !/[.#$\[\]/\u0000-\u001f\u007f]/.test(value);
+}
+
+export function activeSellOfferIds(values: Record<string, unknown>): string[] {
+  return Object.entries(values)
+    .filter(([, value]) => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+      const offer = value as Record<string, unknown>;
+      return offer.type === "sell" && (offer.status == null || offer.status === "active");
+    })
+    .map(([id]) => id)
+    .sort();
+}
+
 export function normalizeShippingOptions(payload: unknown): ShippingOption[] {
   const data = payload && typeof payload === "object" ? payload as Record<string, unknown> : null;
   const records = Array.isArray(payload) ? payload : Array.isArray(data?.items) ? data.items : [];
@@ -60,4 +75,21 @@ export function shippingChanged(acceptedPrice: unknown, currentPrice: number): b
   if (acceptedPrice === null || acceptedPrice === undefined || acceptedPrice === "") return true;
   const price = Number(acceptedPrice);
   return !Number.isFinite(price) || Math.abs(price - currentPrice) > 0.009;
+}
+
+export function shippingPriceConflict(
+  acceptedPrice: unknown,
+  selected: ShippingOption,
+  freeShipping: boolean,
+  options: ShippingOption[],
+): { code: string; error: string; options: ShippingOption[]; shippingPrice: number } | null {
+  const currentPrice = freeShipping ? 0 : selected.price;
+  return shippingChanged(acceptedPrice, currentPrice)
+    ? {
+        code: "SHIPPING_PRICE_CHANGED",
+        error: "O valor do frete mudou. Confira e confirme novamente.",
+        options,
+        shippingPrice: currentPrice,
+      }
+    : null;
 }
