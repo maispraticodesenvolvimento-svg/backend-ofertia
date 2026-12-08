@@ -1,5 +1,7 @@
 import { realtimeDatabase } from "@/lib/firebase-admin";
 import { asRecord } from "@/lib/api-response";
+import { melhorEnvioBaseUrl } from "@/lib/melhor-envio-config";
+import { melhorEnvioAccessToken } from "@/lib/melhor-envio-oauth";
 import { createHash } from "node:crypto";
 import { allowProviderShipping } from "@/lib/shipping-rate-limit";
 import { cachedShippingOptions } from "@/lib/shipping-cache";
@@ -81,12 +83,12 @@ export async function quoteOfferFreight(args: {
     );
   }
 
-  const token = process.env.MELHORENVIO_API_TOKEN;
+  const token = await melhorEnvioAccessToken();
   if (!token) {
     throw new FreightError("A integração do Melhor Envio ainda não está configurada no servidor.", 503);
   }
 
-  const baseUrl = (process.env.MELHORENVIO_BASE_URL || "https://sandbox.melhorenvio.com.br").replace(/\/$/, "");
+  const baseUrl = melhorEnvioBaseUrl();
   const userAgent = process.env.MELHORENVIO_USER_AGENT || "Ofertia (maispraticodesenvolvimento@gmail.com)";
   const quantity = args.quantity ?? 1;
   const key = shippingCacheKey({
