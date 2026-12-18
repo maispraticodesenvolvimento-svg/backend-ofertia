@@ -1,4 +1,9 @@
+import { OrderError } from "./order-service";
+
 export function apiError(error: unknown) {
+  if (error instanceof OrderError) {
+    return Response.json({ error: error.message }, { status: error.status });
+  }
   if (error instanceof Error && error.message === "UNAUTHORIZED") {
     return Response.json({ error: "Token ausente ou inválido." }, { status: 401 });
   }

@@ -1,20 +1,54 @@
 import { requireAdmin, requireUser } from "@/lib/require-user";
 import { apiError, asRecord } from "@/lib/api-response";
+import { releaseExpiredOrders } from "@/lib/checkout-service";
 import { realtimeDatabase } from "@/lib/firebase-admin";
 import { FreightError, quoteOfferFreight } from "@/lib/melhor-envio";
-import { shippingPriceConflict, shippingServiceConflict } from "@/lib/shipping-rules";
+import { createOrder, orderView, type OrderRole, type Row } from "@/lib/order-service";
+import { enabledMethods, paymentMode } from "@/lib/payments";
+import { isProfileComplete } from "@/lib/profile";
+import { shippingPriceConflict, shippingServiceConflict, validFirebaseKey } from "@/lib/shipping-rules";
+
+// Categoria e primeira imagem de cada produto comprado. Fica fora da listagem
+// principal para que os pedidos apareçam sem esperar pelas imagens.
+async function orderedProducts(orders: Row[]) {
+  const ids = new Set<string>();
+  for (const order of orders) {
+    if (!Array.isArray(order.items)) continue;
+    for (const item of order.items) {
+      const id = asRecord(item)?.productId;
+      if (typeof id === "string" && id) ids.add(id);
+    }
+  }
+  const entries = await Promise.all([...ids].map(async (id) => {
+    const product = asRecord((await realtimeDatabase.ref(`products/${id}`).get()).val());
+    if (!product) return null;
+    const imageId = Array.isArray(product.imageIds) && product.imageIds.length > 0
+      ? product.imageIds[0]
+      : product.imageId;
+    const image = imageId
+      ? (await realtimeDatabase.ref(`media/products/${imageId}/dataUrl`).get()).val()
+      : null;
+    return [id, { category: product.category ?? null, image: typeof image === "string" ? image : null }] as const;
+  }));
+  return Object.fromEntries(entries.filter((entry) => entry !== null));
+}
 
 export async function GET(request: Request) {
   try {
-    const url = new URL(request.url);
-    const admin = url.searchParams.get("all") === "true";
+    const params = new URL(request.url).searchParams;
+    const admin = params.get("all") === "true";
+    const role: OrderRole = admin ? "admin" : params.get("sales") === "true" ? "seller" : "buyer";
     const user = admin ? await requireAdmin(request) : await requireUser(request);
-    const snapshot = await realtimeDatabase.ref("orders").get();
-    const values = snapshot.val() as Record<string, Record<string, unknown>> | null;
+    await releaseExpiredOrders(realtimeDatabase);
+
+    const values = (await realtimeDatabase.ref("orders").get()).val() as Record<string, Row> | null;
     const items = Object.entries(values ?? {})
-      .map(([id, order]) => ({ id, ...order }))
-      .filter((order) => admin || order.customerUid === user.uid)
+      .filter(([, order]) => admin || order[role === "seller" ? "sellerUid" : "customerUid"] === user.uid)
+      .map(([id, order]) => orderView(id, order, role))
       .sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
+    if (!admin && params.get("products") === "true") {
+      return Response.json({ products: await orderedProducts(items) });
+    }
     return Response.json({ items });
   } catch (error) {
     return apiError(error);
@@ -25,105 +59,64 @@ export async function POST(request: Request) {
   try {
     const user = await requireUser(request);
     const body = asRecord(await request.json());
-    const productId = body?.productId;
-    const quantity = Number(body?.quantity ?? 1);
-    if (typeof productId !== "string" || !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
-      return Response.json({ error: "Produto e quantidade válida são obrigatórios." }, { status: 400 });
+    const { productId, offerId, shippingServiceId } = body ?? {};
+    if (!validFirebaseKey(productId) || !validFirebaseKey(offerId)) {
+      return Response.json({ error: "Produto e oferta são obrigatórios." }, { status: 400 });
+    }
+    if (typeof shippingServiceId !== "string") {
+      return Response.json({ error: "Selecione uma opção de frete para continuar." }, { status: 400 });
+    }
+    if (paymentMode() === "disabled") {
+      return Response.json({ error: "O pagamento ainda não está configurado no servidor." }, { status: 503 });
+    }
+    const methods = enabledMethods((await realtimeDatabase.ref("settings/paymentMethods").get()).val());
+    const method = methods.find((entry) => entry.id === body?.paymentMethod);
+    if (!method) return Response.json({ error: "Escolha uma forma de pagamento disponível." }, { status: 400 });
+
+    const profile = asRecord((await realtimeDatabase.ref(`users/${user.uid}`).get()).val());
+    if (!isProfileComplete(profile)) {
+      return Response.json({ code: "PROFILE_INCOMPLETE", error: "Complete seus dados e endereço para comprar." }, { status: 403 });
     }
 
-    const offerId = body?.offerId;
-    const shippingServiceId = body?.shippingServiceId;
-    let selectedOffer: Record<string, unknown> | null = null;
-    let shipment: Record<string, unknown> | null = null;
-    if (offerId != null) {
-      if (typeof offerId !== "string" || typeof shippingServiceId !== "string") {
-        return Response.json({ error: "Selecione uma opção de frete para continuar." }, { status: 400 });
-      }
-      const offerSnap = await realtimeDatabase.ref(`productOffers/${productId}/${offerId}`).get();
-      selectedOffer = asRecord(offerSnap.val());
-      if (!selectedOffer || selectedOffer.type !== "sell" ||
-          (selectedOffer.status != null && selectedOffer.status !== "active")) {
-        return Response.json({ error: "A oferta selecionada não está mais disponível." }, { status: 409 });
-      }
+    await releaseExpiredOrders(realtimeDatabase);
+    const offer = asRecord((await realtimeDatabase.ref(`productOffers/${productId}/${offerId}`).get()).val());
+    if (!offer || offer.type !== "sell" || (offer.status != null && offer.status !== "active") ||
+        (offer.exclusiveTo != null && offer.exclusiveTo !== user.uid)) {
+      return Response.json({ error: "A oferta selecionada não está mais disponível." }, { status: 409 });
+    }
 
-      const quote = await quoteOfferFreight({
-        buyerUid: user.uid,
-        productId,
-        offerId,
-        quantity,
-        fresh: true,
-      });
-      const selectedShipping = quote.options.find((option) => option.id === shippingServiceId);
-      if (!selectedShipping) {
-        return Response.json(shippingServiceConflict(quote.options), { status: 409 });
-      }
-      const freeShipping = selectedOffer.freeShipping === true;
-      const conflict = shippingPriceConflict(body?.acceptedShippingPrice, selectedShipping, freeShipping, quote.options);
-      if (conflict) return Response.json(conflict, { status: 409 });
-      shipment = {
-        serviceId: selectedShipping.id,
-        serviceName: selectedShipping.name,
-        company: selectedShipping.company,
-        carrierPrice: selectedShipping.price,
-        shippingPrice: freeShipping ? 0 : selectedShipping.price,
-        deliveryTime: selectedShipping.deliveryTime,
+    const quote = await quoteOfferFreight({ buyerUid: user.uid, productId, offerId, quantity: 1, fresh: true });
+    const selected = quote.options.find((option) => option.id === shippingServiceId);
+    if (!selected) return Response.json(shippingServiceConflict(quote.options), { status: 409 });
+    const freeShipping = offer.freeShipping === true;
+    const conflict = shippingPriceConflict(body?.acceptedShippingPrice, selected, freeShipping, quote.options);
+    if (conflict) return Response.json(conflict, { status: 409 });
+
+    const order = await createOrder(realtimeDatabase, {
+      buyer: { uid: user.uid, email: user.email },
+      productId,
+      offerId,
+      expectedPrice: Number(offer.price),
+      paymentMethod: method.id,
+      shipping: {
+        serviceId: selected.id,
+        serviceName: selected.name,
+        company: selected.company,
+        carrierPrice: selected.price,
+        shippingPrice: freeShipping ? 0 : selected.price,
+        deliveryTime: selected.deliveryTime,
         fromPostalCode: quote.fromPostalCode,
         toPostalCode: quote.toPostalCode,
         freeShipping,
-      };
-    }
-
-    const productRef = realtimeDatabase.ref(`products/${productId}`);
-    const now = Date.now();
-    const reservation = await productRef.transaction((current) => {
-      if (!current || current.status !== "active" || Number(current.stock) < quantity) return;
-      return { ...current, stock: Number(current.stock) - quantity, updatedAt: now };
+      },
+      deliveryAddress: {
+        ...asRecord(profile?.address),
+        name: profile?.name ?? "",
+        phone: profile?.phone ?? "",
+        document: profile?.document ?? "",
+      },
     });
-    if (!reservation.committed) {
-      const current = reservation.snapshot.val();
-      if (!current || current.status !== "active") {
-        return Response.json({ error: "Produto indisponível." }, { status: 404 });
-      }
-      return Response.json({ error: "Estoque insuficiente." }, { status: 409 });
-    }
-
-    const product = reservation.snapshot.val();
-    const unitPrice = selectedOffer ? Number(selectedOffer.price) : Number(product.price);
-    const shippingPrice = Number(shipment?.shippingPrice ?? 0);
-    const orderRef = realtimeDatabase.ref("orders").push();
-    const order = {
-      customerUid: user.uid,
-      customerEmail: user.email ?? null,
-      items: [{ productId, name: selectedOffer?.productName ?? product.name, unitPrice, quantity }],
-      offerId: typeof offerId === "string" ? offerId : null,
-      sellerUid: selectedOffer?.userId ?? null,
-      shipping: shipment,
-      total: Number((unitPrice * quantity + shippingPrice).toFixed(2)),
-      status: "pending",
-      createdAt: now,
-      updatedAt: now,
-    };
-    try {
-      await orderRef.set(order);
-    } catch (error) {
-      await productRef.transaction((current) => current
-        ? { ...current, stock: Number(current.stock ?? 0) + quantity, updatedAt: Date.now() }
-        : current,
-      );
-      throw error;
-    }
-    try {
-      const notificationRef = realtimeDatabase.ref(`users/${user.uid}/notifications`).push();
-      await notificationRef.set({
-        title: "Pedido criado",
-        body: `O pedido ${orderRef.key} foi registrado.`,
-        read: false,
-        createdAt: now,
-      });
-    } catch (notificationError) {
-      console.error("Pedido criado, mas a notificação não foi gravada:", notificationError);
-    }
-    return Response.json({ item: { id: orderRef.key, ...order } }, { status: 201 });
+    return Response.json({ item: order }, { status: 201 });
   } catch (error) {
     if (error instanceof FreightError) {
       return Response.json({ error: error.message }, { status: error.status });

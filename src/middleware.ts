@@ -1,20 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-
-const localFrontendOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
-const frontendOrigins = new Set([
-  "https://ofertia-web-kappa.vercel.app",
-  ...(process.env.FRONTEND_ORIGIN ?? "")
-    .split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean),
-]);
+import { allowedOrigin as matchOrigin } from "@/lib/frontend-origin";
 
 export function middleware(request: NextRequest) {
-  const origin = request.headers.get("origin");
-  const allowedOrigin = origin &&
-      (frontendOrigins.has(origin) || localFrontendOrigin.test(origin))
-    ? origin
-    : null;
+  const allowedOrigin = matchOrigin(request.headers.get("origin"));
 
   if (request.method === "OPTIONS") {
     const response = new NextResponse(null, { status: 204 });
