@@ -255,13 +255,25 @@ test("aceitar oferta de compra cria venda exclusiva que só o comprador paga", a
   await assert.rejects(acceptBuyOffer(db, { uid: "buyer", name: "Bia" }, "p1", "b1"), status(409));
   const offer = await acceptBuyOffer(db, { uid: "seller", name: "Sara" }, "p1", "b1");
   await assert.rejects(acceptBuyOffer(db, { uid: "outro", name: "O" }, "p1", "b1"), status(409));
+  const [notice] = Object.values(read("users/buyer/notifications") as Record<string, Row>);
+  assert.equal(notice.link, "/buyer/checkout/offer/p1/b1");
   assert.equal(visibleOffer(offer, null), false);
   assert.equal(visibleOffer(offer, "buyer"), true);
   const request = { offerId: String(offer.id), expectedPrice: 80 };
   await assert.rejects(order(db, { ...request, buyer: { uid: "outro" } }), status(409));
   const created = await order(db, request);
+  assert.equal(created.buyOfferId, "b1");
   await markPaid(db, created.id, { provider: "mock", reference: null });
   assert.equal(read("negotiations/b1/status"), "completed");
+  assert.equal(read("userOffers/buyer/b1/status"), "completed");
+});
+
+test("vendedor que desiste da venda reservada encerra a oferta do comprador", async () => {
+  const { db, read } = market();
+  const offer = await acceptBuyOffer(db, { uid: "seller", name: "Sara" }, "p1", "b1");
+  await removeOffer(db, "seller", String(offer.id));
+  assert.equal(read("userOffers/buyer/b1/status"), "cancelled");
+  assert.equal(read("negotiations/b1/status"), "cancelled");
 });
 
 test("modo de pagamento: produção sem chave nunca simula por acidente", () => {

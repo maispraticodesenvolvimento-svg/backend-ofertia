@@ -68,13 +68,15 @@ export async function acceptBuyOffer(
   });
   await notify(db, String(buy.userId), {
     title: "Sua oferta foi aceita!",
-    body: `${seller.name} aceitou vender ${offer.productName} pelo seu preço. Conclua a compra na página do produto.`,
-    link: `/buyer/product/${productId}`,
+    body: `${seller.name} aceitou vender ${offer.productName} pelo seu preço. Toque para concluir a compra.`,
+    link: `/buyer/checkout/offer/${productId}/${buyOfferId}`,
+    productId,
   });
   await notifyAdmins(db, "newNegotiations", {
     title: "Negociação aceita",
     body: `${offer.productName} por R$ ${Number(offer.price).toFixed(2).replace(".", ",")}.`,
     link: "/admin/negotiations",
+    productId,
   });
   return { id: offerId, ...offer };
 }
@@ -99,13 +101,17 @@ export async function removeOffer(db: Database, uid: string, offerId: string): P
     updates[`negotiations/${offerId}/status`] = "cancelled";
   }
   const exclusiveTo = closed.value?.exclusiveTo;
-  if (exclusiveTo && own.buyOfferId) updates[`negotiations/${own.buyOfferId}/status`] = "cancelled";
+  if (exclusiveTo && own.buyOfferId) {
+    updates[`negotiations/${own.buyOfferId}/status`] = "cancelled";
+    updates[`userOffers/${exclusiveTo}/${own.buyOfferId}/status`] = "cancelled";
+  }
   await db.ref().update(updates);
   if (exclusiveTo) {
     await notify(db, String(exclusiveTo), {
       title: "Venda cancelada pelo vendedor",
       body: `${own.productName} não está mais reservado para você.`,
       link: `/buyer/product/${productId}`,
+      productId,
     });
   }
 }

@@ -143,6 +143,7 @@ export async function POST(request: Request, context: Context) {
         title: "Nova oferta de compra",
         body: `${userName} quer comprar ${productName}.`,
         link: "/admin/negotiations",
+        productId,
       });
     }
     await notifyCounterparts(realtimeDatabase, { productId, productName, type, userId: user.uid, price });

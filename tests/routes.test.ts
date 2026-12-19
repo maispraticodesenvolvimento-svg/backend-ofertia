@@ -169,3 +169,22 @@ test("rotina diária exige a senha e respeita o aviso desligado", async () => {
   await call("cron/daily", "GET", null, { headers });
   assert.equal(Object.keys(fake.read("users/admin/notifications")).length, 1);
 });
+
+test("notificações devolvem a foto do produto, inclusive as antigas", async () => {
+  fake.write("products/p1/imageIds", ["m1"]);
+  fake.write("media/products/m1/dataUrl", "data:image/png;base64,AA==");
+  fake.write("orders/o1", { items: [{ productId: "p1" }] });
+  fake.write("users/buyer/notifications", {
+    nova: { title: "Negociação aceita", link: "/admin/negotiations", productId: "p1" },
+    produto: { title: "Antiga", link: "/buyer/product/p1" },
+    pedido: { title: "Antiga", link: "/buyer/order/o1" },
+    geral: { title: "Saque aprovado", link: "/buyer/hub?tab=4" },
+  });
+  const { data } = await call("notifications", "GET", "buyer", { query: "?images=true" });
+  assert.deepEqual(data, {
+    products: { nova: "p1", produto: "p1", pedido: "p1" },
+    images: { p1: "data:image/png;base64,AA==" },
+  });
+  assert.equal((await call("notifications", "GET", "buyer")).data.items.length, 4);
+  assert.equal((await call("notifications", "GET", null, { query: "?images=true" })).status, 401);
+});
