@@ -1,3 +1,4 @@
+import { effectiveRole } from "@/lib/admin-role";
 import { requireUser } from "@/lib/require-user";
 import { apiError, asRecord } from "@/lib/api-response";
 import { realtimeDatabase } from "@/lib/firebase-admin";
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
       item: {
         uid: token.uid,
         email: token.email ?? profile.email ?? null,
-        role: profile.role ?? "buyer",
+        role: effectiveRole(profile.role, token.email),
         name: profile.name ?? "",
         profilePhoto: profile.profilePhoto ?? null,
         phone: profile.phone ?? "",
@@ -89,6 +90,7 @@ export async function PUT(request: Request) {
       item: {
         uid: token.uid,
         ...updatedData,
+        role: effectiveRole(updatedData.role, token.email),
       },
     });
   } catch (error) {
@@ -110,7 +112,7 @@ export async function POST(request: Request) {
         item: {
           uid: token.uid,
           email: token.email ?? existing.email ?? null,
-          role: existing.role ?? "buyer",
+          role: effectiveRole(existing.role, token.email),
           name: existing.name ?? "",
           phone: existing.phone ?? "",
           document: existing.document ?? "",
@@ -160,6 +162,7 @@ export async function POST(request: Request) {
       item: {
         uid: token.uid,
         ...updatedData,
+        role: effectiveRole(updatedData.role, token.email),
       },
     });
   } catch (error) {

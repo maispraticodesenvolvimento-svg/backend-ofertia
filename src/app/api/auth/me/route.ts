@@ -1,3 +1,4 @@
+import { effectiveRole } from "@/lib/admin-role";
 import { requireUser } from "@/lib/require-user";
 import { realtimeDatabase } from "@/lib/firebase-admin";
 
@@ -5,18 +6,11 @@ export async function GET(request: Request) {
   try {
     const user = await requireUser(request);
     const profile = (await realtimeDatabase.ref(`users/${user.uid}`).get()).val() ?? {};
-    const isAdminEmail = user.email?.toLowerCase() === "maispraticodesenvolvimento@gmail.com";
-    const role = isAdminEmail ? "admin" : (profile.role ?? "buyer");
-
-    // Garante que no banco o role esteja sincronizado como admin
-    if (isAdminEmail && profile.role !== "admin") {
-      await realtimeDatabase.ref(`users/${user.uid}`).update({ role: "admin", updatedAt: Date.now() });
-    }
 
     return Response.json({
       uid: user.uid,
       email: user.email ?? null,
-      role,
+      role: effectiveRole(profile.role, user.email),
       name: profile.name ?? null,
       profilePhoto: profile.profilePhoto ?? null,
       phone: profile.phone ?? null,
