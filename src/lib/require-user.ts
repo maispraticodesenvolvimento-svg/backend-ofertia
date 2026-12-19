@@ -1,3 +1,4 @@
+import { isFixedAdmin } from "@/lib/admin-role";
 import { firebaseAuth } from "@/lib/firebase-admin";
 import { realtimeDatabase } from "@/lib/firebase-admin";
 
@@ -16,15 +17,7 @@ export async function requireUser(request: Request) {
 export async function requireAdmin(request: Request) {
   const user = await requireUser(request);
   if ((user as unknown as { admin?: boolean }).admin === true) return user;
-
-  // Lista de e-mails de superadministradores garantidos
-  const adminEmails = new Set([
-    "maispraticodesenvolvimento@gmail.com",
-  ]);
-
-  if (user.email && adminEmails.has(user.email.toLowerCase())) {
-    return user;
-  }
+  if (isFixedAdmin(user.email)) return user;
 
   const role = await realtimeDatabase.ref(`users/${user.uid}/role`).get();
   if (role.val() !== "admin") throw new Error("FORBIDDEN");

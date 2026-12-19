@@ -1,3 +1,4 @@
+import { effectiveRole } from "./admin-role";
 import type { Database } from "firebase-admin/database";
 
 export type NotificationInput = { title: string; body: string; link?: string; productId?: string };
@@ -27,8 +28,10 @@ export async function notifyAdmins(
 ): Promise<void> {
   try {
     if ((await db.ref(`settings/notifications/${setting}`).get()).val() === false) return;
-    const users = (await db.ref("users").get()).val() as Record<string, { role?: string }> | null;
-    const admins = Object.entries(users ?? {}).filter(([, user]) => user?.role === "admin").map(([uid]) => uid);
+    const users = (await db.ref("users").get()).val() as Record<string, { role?: string; email?: string }> | null;
+    const admins = Object.entries(users ?? {})
+      .filter(([, user]) => effectiveRole(user?.role, user?.email) === "admin")
+      .map(([uid]) => uid);
     await Promise.all(admins.map((uid) => notify(db, uid, input)));
   } catch (error) {
     console.error("Os administradores não foram notificados:", error);
