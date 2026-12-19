@@ -1,6 +1,7 @@
 import { apiError } from "@/lib/api-response";
 import { releaseExpiredOrders } from "@/lib/checkout-service";
 import { realtimeDatabase } from "@/lib/firebase-admin";
+import { withReputation } from "@/lib/reputation";
 
 type Row = Record<string, unknown>;
 
@@ -62,10 +63,10 @@ export async function GET(request: Request) {
       if (typeof value === "string") images.set(id, value);
     }));
     return Response.json({
-      items: visibleOffers.map((offer) => ({
+      items: await withReputation(realtimeDatabase, visibleOffers.map((offer) => ({
         ...offer,
         productImage: images.get(String(offer.productImageId ?? "")) ?? null,
-      })),
+      }))),
     });
   } catch (error) {
     return apiError(error);

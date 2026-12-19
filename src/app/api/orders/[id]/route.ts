@@ -4,6 +4,7 @@ import { realtimeDatabase } from "@/lib/firebase-admin";
 import { orderForUser } from "@/lib/order-access";
 import { advanceOrder, OrderError, orderView } from "@/lib/order-service";
 import { paymentMode } from "@/lib/payments";
+import { orderReputation } from "@/lib/reputation";
 import { requireAdmin } from "@/lib/require-user";
 
 type Context = { params: Promise<{ id: string }> };
@@ -20,7 +21,12 @@ export async function GET(request: Request, context: Context) {
         console.error(`Pagamento do pedido ${id} não sincronizado:`, error);
       }
     }
-    return Response.json({ item: orderView(id, order, role), role, paymentMode: paymentMode() });
+    return Response.json({
+      item: orderView(id, order, role),
+      role,
+      paymentMode: paymentMode(),
+      ...await orderReputation(realtimeDatabase, id, order, role),
+    });
   } catch (error) {
     return apiError(error);
   }

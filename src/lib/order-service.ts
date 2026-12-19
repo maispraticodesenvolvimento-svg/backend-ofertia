@@ -295,7 +295,20 @@ export async function advanceOrder(
       productId,
     });
   } else if (order.sellerUid) {
-    await notify(db, String(order.sellerUid), { title: "Pedido entregue", body: `A entrega de ${name} foi confirmada.`, link, productId });
+    await Promise.all([
+      notify(db, String(order.sellerUid), {
+        title: "Pedido entregue: avalie o comprador",
+        body: `A entrega de ${name} foi confirmada. Dê de 0 a 5 estrelas ao comprador.`,
+        link,
+        productId,
+      }),
+      notify(db, String(order.customerUid), {
+        title: "Pedido recebido: avalie o vendedor",
+        body: `Como foi comprar ${name}? Dê de 0 a 5 estrelas ao vendedor.`,
+        link,
+        productId,
+      }),
+    ]);
   }
 }
 

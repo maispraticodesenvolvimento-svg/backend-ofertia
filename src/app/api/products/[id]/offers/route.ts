@@ -6,6 +6,7 @@ import { notifyAdmins, notifyCounterparts } from "@/lib/notifications";
 import { visibleOffer } from "@/lib/offer-service";
 import { transact } from "@/lib/order-service";
 import { isProfileComplete } from "@/lib/profile";
+import { withReputation } from "@/lib/reputation";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -36,9 +37,9 @@ export async function GET(request: Request, context: Context) {
     const snapshot = await realtimeDatabase.ref(`productOffers/${productId}`).get();
     const values = snapshot.val() as Record<string, Record<string, unknown>> | null;
 
-    const all = Object.entries(values ?? {})
+    const all = await withReputation(realtimeDatabase, Object.entries(values ?? {})
       .filter(([, offer]) => visibleOffer(offer, uid))
-      .map(([id, { userEmail: _email, ...offer }]) => ({ id, ...offer }));
+      .map(([id, { userEmail: _email, ...offer }]) => ({ id, ...offer })));
 
     // Separa ofertas de venda e ofertas de compra (apenas ativas)
     const sellOffers = all

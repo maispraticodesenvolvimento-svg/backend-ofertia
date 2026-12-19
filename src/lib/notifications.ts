@@ -22,7 +22,7 @@ export async function notify(db: Database, uid: string, input: NotificationInput
 /** Avisos administrativos ficam ligados até serem desligados nas configurações. */
 export async function notifyAdmins(
   db: Database,
-  setting: "newOrders" | "newNegotiations" | "dailySummary",
+  setting: "newOrders" | "newNegotiations" | "dailySummary" | "disputes",
   input: NotificationInput,
 ): Promise<void> {
   try {

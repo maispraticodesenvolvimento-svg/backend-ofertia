@@ -18,7 +18,11 @@ export function summarizeFinance(input: {
   // Com a Stripe real ligada, vendas simuladas deixam de contar como dinheiro.
   const sales = input.orders.filter((order) => SOLD_STATUSES.includes(String(order.status)) &&
     (input.includeMock || (order.payment as Row | undefined)?.provider !== "mock"));
-  const released = sales.filter((order) => Number(order.paidAt ?? 0) + input.payoutDays * DAY_MS <= now);
+  // Com reclamação aberta, o valor da venda fica bloqueado mesmo depois do prazo.
+  const disputed = sales.filter((order) => (order.dispute as Row | undefined)?.status === "open");
+  const released = sales.filter((order) => !disputed.includes(order) &&
+    Number(order.paidAt ?? 0) + input.payoutDays * DAY_MS <= now);
+  const blocked = sum(disputed, "sellerNet");
   const totalWithdrawn = sum(input.withdrawals.filter((w) => w.status !== "rejected"), "amount");
   const gross = sales.reduce((total, order) => {
     const item = (Array.isArray(order.items) ? order.items[0] : {}) as Row;
@@ -27,7 +31,9 @@ export function summarizeFinance(input: {
   const active = input.offers.filter((offer) => offer.status == null || offer.status === "active");
   return {
     availableBalance: money(Math.max(0, sum(released, "sellerNet") - totalWithdrawn)),
-    pendingBalance: money(sum(sales, "sellerNet") - sum(released, "sellerNet")),
+    releasedTotal: money(sum(released, "sellerNet")),
+    blockedBalance: money(blocked),
+    pendingBalance: money(sum(sales, "sellerNet") - sum(released, "sellerNet") - blocked),
     totalSold: money(gross),
     totalFees: money(sum(sales, "platformFee")),
     totalActiveSell: money(sum(active.filter((offer) => offer.type === "sell"), "price")),
@@ -58,6 +64,25 @@ export async function userFinance(db: Database, uid: string) {
   const [inputs, saved] = await Promise.all([loadInputs(db, uid), db.ref(`userWithdrawals/${uid}`).get()]);
   const withdrawals = withIds(saved.val()).sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
   return { finance: { ...summarizeFinance({ ...inputs, withdrawals }), payoutDays: inputs.payoutDays }, withdrawals };
+}
+
+/**
+ * Saques já pedidos que uma reclamação aberta depois deixou sem saldo liberado.
+ * Devolve chaves "uid/id".
+ */
+export async function blockedWithdrawals(db: Database, users: Record<string, Record<string, Row>>): Promise<Set<string>> {
+  const blocked = new Set<string>();
+  await Promise.all(Object.entries(users).map(async ([uid, rows]) => {
+    const waiting = Object.entries(rows).filter(([, row]) => row.status === "pending");
+    if (!waiting.length) return;
+    const { blockedBalance, releasedTotal } = summarizeFinance({ ...await loadInputs(db, uid), withdrawals: [] });
+    if (blockedBalance <= 0) return;
+    const paid = sum(Object.values(rows).filter((row) => row.status === "approved"), "amount");
+    for (const [id, row] of waiting) {
+      if (money(paid + Number(row.amount)) > releasedTotal) blocked.add(`${uid}/${id}`);
+    }
+  }));
+  return blocked;
 }
 
 /** O saldo é conferido dentro da transação: dois pedidos simultâneos não o ultrapassam. */
