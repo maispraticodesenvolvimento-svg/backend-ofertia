@@ -1,6 +1,8 @@
 import { requireUser } from "@/lib/require-user";
 import { apiError, asRecord } from "@/lib/api-response";
 import { realtimeDatabase } from "@/lib/firebase-admin";
+import { removeOffer } from "@/lib/offer-service";
+import { validFirebaseKey } from "@/lib/shipping-rules";
 
 export async function GET(request: Request) {
   try {
@@ -51,20 +53,12 @@ export async function DELETE(request: Request) {
     const user = await requireUser(request);
     const url = new URL(request.url);
     const offerId = url.searchParams.get("offerId");
-    const productId = url.searchParams.get("productId");
 
-    if (!offerId) {
+    if (!validFirebaseKey(offerId)) {
       return Response.json({ error: "Informe o ID da oferta." }, { status: 400 });
     }
 
-    // Remove do índice do usuário
-    await realtimeDatabase.ref(`userOffers/${user.uid}/${offerId}`).remove();
-
-    // Se tiver productId, remove também do produto
-    if (productId) {
-      await realtimeDatabase.ref(`productOffers/${productId}/${offerId}`).remove();
-    }
-
+    await removeOffer(realtimeDatabase, user.uid, offerId);
     return Response.json({ ok: true });
   } catch (error) {
     return apiError(error);

@@ -25,7 +25,8 @@ export function activeSellOfferIds(values: Record<string, unknown>): string[] {
     .filter(([, value]) => {
       if (!value || typeof value !== "object" || Array.isArray(value)) return false;
       const offer = value as Record<string, unknown>;
-      return offer.type === "sell" && (offer.status == null || offer.status === "active");
+      return offer.type === "sell" && offer.exclusiveTo == null &&
+        (offer.status == null || offer.status === "active");
     })
     .map(([id]) => id)
     .sort();

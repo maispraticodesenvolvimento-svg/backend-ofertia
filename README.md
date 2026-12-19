@@ -35,6 +35,21 @@ Configure `MELHORENVIO_SANDBOX=true` (ou `1`) para Sandbox; `false` (ou `0`) usa
 
 O middleware permite chamadas do Flutter Web em `localhost`/`127.0.0.1` e da origem fixa definida em `FRONTEND_ORIGIN`.
 
+## Pedidos e pagamento
+
+Um pedido nasce `pending`, reserva a oferta e o estoque por 40 minutos e segue para `paid`, `shipped` e `delivered`, ou `cancelled`.
+
+- `POST /api/orders` — cria o pedido; `GET ?sales=true` lista as vendas do usuário.
+- `GET/PATCH /api/orders/:id` — consulta e ações `cancel`, `ship` e `deliver`.
+- `POST /api/orders/:id/payment` — inicia o pagamento, ou conclui a simulação com `{"simulate":"approved"}` / `{"simulate":"declined"}`.
+- `POST /api/payments/webhook` — avisos assinados da Stripe.
+
+Modos: com `STRIPE_SECRET_KEY`, Stripe real; sem ela, simulação no desenvolvimento. Em produção a simulação só funciona com `PAYMENTS_MOCK=true`: **ninguém é cobrado nesse modo**.
+
+Para ligar a Stripe: preencha `STRIPE_SECRET_KEY`, crie um webhook para `https://SEU-BACKEND/api/payments/webhook` com os eventos `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` e `checkout.session.expired`, e preencha `STRIPE_WEBHOOK_SECRET`. Pix e boleto precisam estar habilitados na sua conta Stripe. Comece com uma chave `sk_test_`.
+
+O vendedor recebe o valor do produto menos a taxa da plataforma e, no frete grátis, menos o custo do frete. O valor é liberado após o prazo de repasse. Os saques são pagos por Pix manualmente e confirmados em `/admin/withdrawals`.
+
 ## Estrutura do Realtime Database
 
 - `products/{id}`: nome, categoria, descrição, preço, preço anterior, estoque, status, destaque, ID da imagem e datas.
