@@ -124,6 +124,7 @@ export async function createOrder(db: Database, input: {
       title: "Pedido criado",
       body: `Falta pagar o pedido de ${firstItem(order).name}. A reserva é temporária.`,
       link: `/buyer/order/${orderId}`,
+      productId,
     });
     return { id: orderId, ...order };
   } catch (error) {
@@ -178,7 +179,10 @@ export async function markPaid(
       updates[`productOffers/${item.productId}/${order.offerId}/status`] = "sold";
       updates[`userOffers/${order.sellerUid}/${order.offerId}/status`] = "sold";
     }
-    if (order.buyOfferId) updates[`negotiations/${order.buyOfferId}/status`] = "completed";
+    if (order.buyOfferId) {
+      updates[`negotiations/${order.buyOfferId}/status`] = "completed";
+      updates[`userOffers/${order.customerUid}/${order.buyOfferId}/status`] = "completed";
+    }
     await db.ref().update(updates);
   }
   if (!result.committed) return "already";
@@ -189,16 +193,19 @@ export async function markPaid(
       title: "Pagamento aprovado",
       body: `O pagamento de ${item.name} foi confirmado. O vendedor já foi avisado.`,
       link,
+      productId: String(item.productId),
     }),
     order.sellerUid ? notify(db, String(order.sellerUid), {
       title: "Você vendeu!",
       body: `${item.name} foi pago. Confira o endereço e envie o produto.`,
       link,
+      productId: String(item.productId),
     }) : null,
     notifyAdmins(db, "newOrders", {
       title: "Novo pedido pago",
       body: `${item.name}, total de R$ ${Number(order.total).toFixed(2).replace(".", ",")}.`,
       link: "/admin/orders",
+      productId: String(item.productId),
     }),
   ]);
   return "paid";
@@ -236,12 +243,14 @@ export async function cancelOrder(
     title: "Pedido cancelado",
     body: `${item.name}: ${options.reason}${options.refunded ? " O valor será estornado." : ""}`,
     link,
+    productId,
   });
   if (options.refunded && order.sellerUid) {
     await notify(db, String(order.sellerUid), {
       title: "Venda cancelada",
       body: `${item.name}: ${options.reason} Não envie o produto.`,
       link,
+      productId,
     });
   }
   return true;
@@ -275,16 +284,31 @@ export async function advanceOrder(
   }
 
   const order = result.value;
-  const name = firstItem(order).name;
+  const { name, productId: itemProductId } = firstItem(order);
+  const productId = String(itemProductId);
   const link = `/buyer/order/${orderId}`;
   if (action === "ship") {
     await notify(db, String(order.customerUid), {
       title: "Pedido enviado",
       body: `${name} está a caminho.${trackingCode ? ` Rastreio: ${trackingCode}.` : ""}`,
       link,
+      productId,
     });
   } else if (order.sellerUid) {
-    await notify(db, String(order.sellerUid), { title: "Pedido entregue", body: `A entrega de ${name} foi confirmada.`, link });
+    await Promise.all([
+      notify(db, String(order.sellerUid), {
+        title: "Pedido entregue: avalie o comprador",
+        body: `A entrega de ${name} foi confirmada. Dê de 0 a 5 estrelas ao comprador.`,
+        link,
+        productId,
+      }),
+      notify(db, String(order.customerUid), {
+        title: "Pedido recebido: avalie o vendedor",
+        body: `Como foi comprar ${name}? Dê de 0 a 5 estrelas ao vendedor.`,
+        link,
+        productId,
+      }),
+    ]);
   }
 }
 

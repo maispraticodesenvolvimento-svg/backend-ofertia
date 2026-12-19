@@ -1,6 +1,7 @@
 import { requireAdmin, requireUser } from "@/lib/require-user";
 import { apiError, asRecord } from "@/lib/api-response";
 import { realtimeDatabase } from "@/lib/firebase-admin";
+import { notify } from "@/lib/notifications";
 
 export async function GET(request: Request) {
   try {
@@ -45,17 +46,12 @@ export async function POST(request: Request) {
       updatedAt: now,
     };
     await ref.set(negotiation);
-    try {
-      const notificationRef = realtimeDatabase.ref(`users/${user.uid}/notifications`).push();
-      await notificationRef.set({
-        title: "Oferta enviada",
-        body: `Sua oferta para ${product.name} foi registrada.`,
-        read: false,
-        createdAt: now,
-      });
-    } catch (notificationError) {
-      console.error("Negociação criada, mas a notificação não foi gravada:", notificationError);
-    }
+    await notify(realtimeDatabase, user.uid, {
+      title: "Oferta enviada",
+      body: `Sua oferta para ${product.name} foi registrada.`,
+      link: `/buyer/product/${productId}`,
+      productId,
+    });
     return Response.json({ item: { id: ref.key, ...negotiation } }, { status: 201 });
   } catch (error) {
     return apiError(error);

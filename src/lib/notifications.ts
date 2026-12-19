@@ -1,6 +1,6 @@
 import type { Database } from "firebase-admin/database";
 
-export type NotificationInput = { title: string; body: string; link?: string };
+export type NotificationInput = { title: string; body: string; link?: string; productId?: string };
 
 /** Uma falha ao notificar nunca deve desfazer a operação que já foi concluída. */
 export async function notify(db: Database, uid: string, input: NotificationInput): Promise<void> {
@@ -10,6 +10,7 @@ export async function notify(db: Database, uid: string, input: NotificationInput
       title: input.title,
       body: input.body,
       link: input.link ?? null,
+      productId: input.productId ?? null,
       read: false,
       createdAt: Date.now(),
     });
@@ -21,7 +22,7 @@ export async function notify(db: Database, uid: string, input: NotificationInput
 /** Avisos administrativos ficam ligados até serem desligados nas configurações. */
 export async function notifyAdmins(
   db: Database,
-  setting: "newOrders" | "newNegotiations" | "dailySummary",
+  setting: "newOrders" | "newNegotiations" | "dailySummary" | "disputes",
   input: NotificationInput,
 ): Promise<void> {
   try {
@@ -53,8 +54,40 @@ export async function notifyCounterparts(
         ? `Um comprador oferece ${price} por ${offer.productName}.`
         : `${offer.productName} está à venda por ${price}.`,
       link: `/buyer/product/${offer.productId}`,
+      productId: offer.productId,
     })));
   } catch (error) {
     console.error("Os interessados não foram notificados:", error);
   }
+}
+
+/** Notificações antigas não guardavam o produto; nelas ele é descoberto pelo link. */
+async function notificationProduct(db: Database, item: Record<string, unknown>): Promise<string | null> {
+  if (typeof item.productId === "string" && item.productId) return item.productId;
+  const [, kind, id] = /^\/buyer\/(product|order)\/([\w-]+)/.exec(String(item.link ?? "")) ?? [];
+  if (!id) return null;
+  if (kind === "product") return id;
+  const productId = (await db.ref(`orders/${id}/items/0/productId`).get()).val();
+  return typeof productId === "string" ? productId : null;
+}
+
+/** Produto de cada notificação e a primeira foto de cada produto, sem repetir imagens. */
+export async function notificationImages(
+  db: Database,
+  items: Record<string, Record<string, unknown>>,
+): Promise<{ products: Record<string, string>; images: Record<string, string> }> {
+  const products: Record<string, string> = {};
+  await Promise.all(Object.entries(items).map(async ([id, item]) => {
+    const productId = await notificationProduct(db, item);
+    if (productId) products[id] = productId;
+  }));
+  const images: Record<string, string> = {};
+  await Promise.all([...new Set(Object.values(products))].map(async (productId) => {
+    const product = (await db.ref(`products/${productId}`).get()).val() as { imageIds?: unknown; imageId?: unknown } | null;
+    const imageId = (Array.isArray(product?.imageIds) ? product.imageIds[0] : null) ?? product?.imageId;
+    if (typeof imageId !== "string" || !imageId) return;
+    const image = (await db.ref(`media/products/${imageId}/dataUrl`).get()).val();
+    if (typeof image === "string") images[productId] = image;
+  }));
+  return { products, images };
 }
